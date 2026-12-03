@@ -1,6 +1,6 @@
-# SiivousFlow – vaihe 2
+# SiivousFlow – vaihe 3
 
-Full Stack -demo: React + TypeScript + Vite, FastAPI + SQLAlchemy, PostgreSQL 17 ja Alembic.
+Full Stack -demo: React + TypeScript + Vite, FastAPI + SQLAlchemy, PostgreSQL 17 ja Alembic. Vaiheen 3 backend sisältää työntekijöiden, kohteiden ja työvuorojen CRUD-rajapinnat.
 
 ## Käynnistys (Windows 11 / PowerShell)
 
@@ -28,6 +28,18 @@ docker compose exec backend alembic check
 
 `alembic upgrade head` on toistettava turvallisesti. `python -m app.seed` ei lisää esimerkkitietoja uudelleen, jos employees- tai sites-taulussa on jo tietoja. Siementiedot lisätään yhdellä transaktiolla. Seed on tarkoitettu vain tyhjään demotietokantaan.
 
+Vaihe 3 ei muuta tietokantaskeemaa. Vaiheen 2 migraatio riittää.
+
+## API
+
+- `GET`, `POST /api/employees`; `GET`, `PATCH`, `DELETE /api/employees/{id}`
+- `GET`, `POST /api/sites`; `GET`, `PATCH`, `DELETE /api/sites/{id}`
+- `GET`, `POST /api/shifts`; `GET`, `PATCH`, `DELETE /api/shifts/{id}`
+
+Työvuoron ajat annetaan aikavyöhykkeen sisältävinä ISO 8601 -aikaleimoina. API estää työntekijän päällekkäiset vuorot ja poissaoloihin osuvat vuorot sekä hylkää passiivisen työntekijän tai kohteen käytön. Viitattua työntekijää tai kohdetta ei voi poistaa; sen voi merkitä passiiviseksi.
+
+HTTP-vastaukset: `201` luonti, `200` haku tai muokkaus, `204` poisto, `404` puuttuva tietue, `409` ristiriita ja `422` virheellinen syöte. API-dokumentaatio: http://localhost:8000/docs.
+
 ## Testit
 
 ```powershell
@@ -54,7 +66,7 @@ Jos tietokannan käyttäjä tai salasana on vaihdettu, käytä vastaavia arvoja 
 - `shifts`: työvuorot; työntekijä voi olla NULL (avoin vuoro)
 - `absences`: poissaolot
 
-Tämä vaihe sisältää perustason tietokantarajoitteet, mutta ei vielä työvuorojen päällekkäisyystarkistuksia tai poissaolon automaattista käsittelyä. Ne toteutetaan vaiheessa 3–4 palvelulogiikassa ja tarvittaessa PostgreSQL-rajoitteilla.
+Vuorojen päällekkäisyys- ja poissaolotarkistukset ovat API:n palvelulogiikassa. PostgreSQL:n advisory lock estää saman työntekijän samanaikaisten vuorojen lisäyksistä syntyvän kilpailutilanteen näiden API-reittien kautta. Suorat tietokantakirjoitukset eivät saa tätä tarkistusta.
 
 Demodatan työpäivä on 15.1.2027, aikavyöhyke +02:00. Kaikki nimet ja osoitteet ovat kuvitteellisia.
 
