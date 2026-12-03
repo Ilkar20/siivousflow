@@ -1,6 +1,6 @@
-# SiivousFlow – vaihe 3
+# SiivousFlow – vaihe 4
 
-Full Stack -demo: React + TypeScript + Vite, FastAPI + SQLAlchemy, PostgreSQL 17 ja Alembic. Vaiheen 3 backend sisältää työntekijöiden, kohteiden ja työvuorojen CRUD-rajapinnat.
+Full Stack -demo: React + TypeScript + Vite, FastAPI + SQLAlchemy, PostgreSQL 17 ja Alembic. Backend sisältää työntekijöiden, kohteiden, työvuorojen, poissaolojen ja sijaisten hallinnan API-rajapinnat.
 
 ## Käynnistys (Windows 11 / PowerShell)
 
@@ -30,13 +30,20 @@ docker compose exec backend alembic check
 
 Vaihe 3 ei muuta tietokantaskeemaa. Vaiheen 2 migraatio riittää.
 
+Vaihe 4 ei myöskään muuta skeemaa. Nykyiset `employees`, `sites`, `shifts` ja `absences`-taulut riittävät.
+
 ## API
 
 - `GET`, `POST /api/employees`; `GET`, `PATCH`, `DELETE /api/employees/{id}`
 - `GET`, `POST /api/sites`; `GET`, `PATCH`, `DELETE /api/sites/{id}`
 - `GET`, `POST /api/shifts`; `GET`, `PATCH`, `DELETE /api/shifts/{id}`
+- `GET`, `POST /api/absences`; `GET`, `DELETE /api/absences/{id}`
+- `GET /api/shifts/{id}/substitutes`
+- `POST /api/shifts/{id}/assign`
 
-Työvuoron ajat annetaan aikavyöhykkeen sisältävinä ISO 8601 -aikaleimoina. API estää työntekijän päällekkäiset vuorot ja poissaoloihin osuvat vuorot sekä hylkää passiivisen työntekijän tai kohteen käytön. Viitattua työntekijää tai kohdetta ei voi poistaa; sen voi merkitä passiiviseksi.
+Poissaolon kirjaus vapauttaa samaan aikaan osuvat suunnitellut vuorot ja palauttaa vapautettujen vuorojen ID:t. Jos poissaolo osuisi käynnissä olevaan tai valmistuneeseen vuoroon, pyyntö epäonnistuu ilman muutoksia. Päällekkäiset poissaolot estetään. Sijaislista näyttää vain aktiiviset työntekijät, joilla ei ole päällekkäistä vuoroa tai poissaoloa; määritys tarkistaa kelpoisuuden uudelleen tallennuksen yhteydessä. Poissaolon poistaminen ei palauta aiemmin vapautettua vuoroa automaattisesti.
+
+Työvuoron ja poissaolon ajat annetaan aikavyöhykkeen sisältävinä ISO 8601 -aikaleimoina. API estää työntekijän päällekkäiset vuorot ja poissaoloihin osuvat vuorot sekä hylkää passiivisen työntekijän tai kohteen käytön. Viitattua työntekijää tai kohdetta ei voi poistaa; sen voi merkitä passiiviseksi.
 
 HTTP-vastaukset: `201` luonti, `200` haku tai muokkaus, `204` poisto, `404` puuttuva tietue, `409` ristiriita ja `422` virheellinen syöte. API-dokumentaatio: http://localhost:8000/docs.
 
@@ -66,7 +73,7 @@ Jos tietokannan käyttäjä tai salasana on vaihdettu, käytä vastaavia arvoja 
 - `shifts`: työvuorot; työntekijä voi olla NULL (avoin vuoro)
 - `absences`: poissaolot
 
-Vuorojen päällekkäisyys- ja poissaolotarkistukset ovat API:n palvelulogiikassa. PostgreSQL:n advisory lock estää saman työntekijän samanaikaisten vuorojen lisäyksistä syntyvän kilpailutilanteen näiden API-reittien kautta. Suorat tietokantakirjoitukset eivät saa tätä tarkistusta.
+Vuorojen päällekkäisyys- ja poissaolotarkistukset ovat API:n palvelulogiikassa. PostgreSQL:n advisory lockit suojaavat samanaikaisilta poissaolo- ja sijaismääritysmuutoksilta näiden API-reittien kautta. Suorat tietokantakirjoitukset eivät saa näitä tarkistuksia.
 
 Demodatan työpäivä on 15.1.2027, aikavyöhyke +02:00. Kaikki nimet ja osoitteet ovat kuvitteellisia.
 
@@ -83,3 +90,5 @@ docker compose down
 ## Tietoturva
 
 Vain paikallinen demo. Esimerkkitunnukset eivät sovellu tuotantoon. Älä tallenna oikeita henkilötietoja tai asiakastietoja. Backend ja frontend ovat sidottuja Windowsin localhost-osoitteeseen.
+
+Katso vaiheiden ohjeet: [vaihe 3](PHASE3_GUIDE.md) ja [vaihe 4](PHASE4_GUIDE.md).

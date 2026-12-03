@@ -104,6 +104,14 @@ def lock_employee_assignment(db: Session, employee_id: int | None) -> None:
         )
 
 
+def lock_shift(db: Session, shift_id: int) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": -shift_id},
+        )
+
+
 @router.get("/employees", response_model=list[EmployeeOut])
 def list_employees(db: Session = Depends(get_db)):
     return db.scalars(select(Employee).order_by(Employee.id)).all()
@@ -121,7 +129,9 @@ def get_employee(id: int, db: Session = Depends(get_db)):
 
 @router.patch("/employees/{id}", response_model=EmployeeOut)
 def update_employee(id: int, payload: EmployeePatch, db: Session = Depends(get_db)):
+    lock_employee_assignment(db, id)
     employee = require(db, Employee, id)
+    db.refresh(employee)
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(employee, key, value)
     return save(db, employee)
@@ -129,6 +139,7 @@ def update_employee(id: int, payload: EmployeePatch, db: Session = Depends(get_d
 
 @router.delete("/employees/{id}", status_code=204)
 def delete_employee(id: int, db: Session = Depends(get_db)):
+    lock_employee_assignment(db, id)
     employee = require(db, Employee, id)
     has_shifts = db.scalar(select(Shift.id).where(Shift.employee_id == id).limit(1)) is not None
     has_absences = db.scalar(select(Absence.id).where(Absence.employee_id == id).limit(1)) is not None
@@ -191,7 +202,9 @@ def get_shift(id: int, db: Session = Depends(get_db)):
 
 @router.patch("/shifts/{id}", response_model=ShiftOut)
 def update_shift(id: int, payload: ShiftPatch, db: Session = Depends(get_db)):
+    lock_shift(db, id)
     shift = require(db, Shift, id)
+    db.refresh(shift)
     data = {
         field: getattr(shift, field)
         for field in ("employee_id", "site_id", "start_time", "end_time", "status")
@@ -203,7 +216,20 @@ def update_shift(id: int, payload: ShiftPatch, db: Session = Depends(get_db)):
             if data[field].tzinfo is None:
                 data[field] = data[field].replace(tzinfo=timezone.utc)
 
-    lock_employee_assignment(db, data["employee_id"])
+    for employee_id in sorted({value for value in (shift.employee_id, data["employee_id"]) if value is not None}):
+        lock_employee_assignment(db, employee_id)
+    db.refresh(shift)
+    data.update(
+        {
+            field: getattr(shift, field)
+            for field in ("employee_id", "site_id", "start_time", "end_time", "status")
+            if field not in payload.model_fields_set
+        }
+    )
+    if db.get_bind().dialect.name == "sqlite":
+        for field in ("start_time", "end_time"):
+            if data[field].tzinfo is None:
+                data[field] = data[field].replace(tzinfo=timezone.utc)
     validate_shift(db, data, exclude_id=id)
     for field, value in data.items():
         setattr(shift, field, value)
@@ -212,6 +238,10 @@ def update_shift(id: int, payload: ShiftPatch, db: Session = Depends(get_db)):
 
 @router.delete("/shifts/{id}", status_code=204)
 def delete_shift(id: int, db: Session = Depends(get_db)):
+    lock_shift(db, id)
     shift = require(db, Shift, id)
+    if shift.employee_id is not None:
+        lock_employee_assignment(db, shift.employee_id)
+        db.refresh(shift)
     delete(db, shift)
     return Response(status_code=204)
