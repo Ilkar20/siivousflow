@@ -2,6 +2,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 from app.database import check_database
+from app.routers.demo import router as demo_router
 
 app = FastAPI(title="SiivousFlow API", version="0.1.0")
 app.add_middleware(
@@ -26,3 +27,6 @@ def database_health():
     except SQLAlchemyError:
         pass
     raise HTTPException(status_code=503, detail="Database unavailable")
+
+
+app.include_router(demo_router)
