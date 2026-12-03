@@ -1,0 +1,24 @@
+:root { font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; color: #172b3b; background: #f5f8fb; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.layout { max-width: 1100px; margin: auto; padding: 24px; }
+.header { display: flex; justify-content: space-between; align-items: center; padding: 14px 0 28px; }
+.logo { font-size: 23px; font-weight: 800; color: #086c83; }
+.tag { font-size: 12px; font-weight: 700; background: #e4f2f5; color: #086c83; border-radius: 999px; padding: 8px 12px; }
+.hero { padding: 50px 42px; border-radius: 22px; background: linear-gradient(120deg, #0b556b, #0b8d90); color: white; }
+.eyebrow { font-size: 12px; letter-spacing: 2px; font-weight: 700; opacity: .8; }
+h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.12; margin: 12px 0; max-width: 680px; }
+.hero p:last-child { max-width: 640px; line-height: 1.65; opacity: .9; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 24px 0; }
+.card, .panel { background: white; border: 1px solid #e1e9ed; border-radius: 16px; padding: 24px; }
+.card span { display: block; font-size: 13px; color: #637586; margin-bottom: 12px; }
+.card strong { font-size: 20px; }
+.ok { color: #16835c; font-weight: 650; }
+.bad { color: #b94a48; font-weight: 650; }
+.panel { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.panel h2 { margin: 0 0 8px; }
+.panel p { margin: 0; color: #637586; }
+button { border: 0; background: #087c89; color: white; border-radius: 10px; padding: 13px 18px; font-weight: 700; cursor: pointer; }
+button:hover { background: #05606a; }
+footer { margin-top: 40px; font-size: 13px; color: #718394; text-align: center; }
+@media (max-width: 700px) { .cards { grid-template-columns: 1fr; } .hero { padding: 32px 24px; } .panel { flex-direction: column; align-items: stretch; } }
