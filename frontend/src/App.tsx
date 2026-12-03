@@ -1,63 +1,47 @@
-import { useEffect, useState } from 'react';
-type Health = { status: string; service?: string; database?: string };
-type Summary = { employees: number; sites: number; shifts: number; absences: number; unassigned_shifts: number };
-
-export default function App() {
-  const [api, setApi] = useState<Health | null>(null);
-  const [db, setDb] = useState<Health | null>(null);
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [error, setError] = useState('');
-  const [refresh, setRefresh] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function check() {
-      setError('');
-      try {
-        const responses = await Promise.all([
-          fetch('/api/health'), fetch('/api/health/db'), fetch('/api/demo/summary')
-        ]);
-        if (responses.some(response => !response.ok)) {
-          throw new Error('API tai tietokanta ei vastaa. Suorita migraatiot ja seed.');
-        }
-        const [apiData, dbData, summaryData] = await Promise.all(responses.map(response => response.json()));
-        if (!cancelled) {
-          setApi(apiData);
-          setDb(dbData);
-          setSummary(summaryData);
-        }
-      } catch (e) {
-        if (!cancelled) {
-          setApi(null);
-          setDb(null);
-          setSummary(null);
-          setError(e instanceof Error ? e.message : 'Tuntematon virhe');
-        }
-      }
-    }
-    void check();
-    return () => { cancelled = true; };
-  }, [refresh]);
-
-  return (
-    <main className="layout">
-      <header className="header"><div className="logo">✦ SiivousFlow</div><span className="tag">DEMO · VAIHE 2</span></header>
-      <section className="hero">
-        <p className="eyebrow">TYÖNJOHDON HALLINTAPANEELI</p>
-        <h1>Siivoustyön hallinta, selkeästi.</h1>
-        <p>Vaihe 2: PostgreSQL-tietokantamallit, migraatiot ja kuvitteelliset esimerkkitiedot.</p>
-      </section>
-      <section className="cards">
-        <article className="card"><span>Frontend</span><strong>React + TypeScript</strong><p className="ok">● Käynnissä</p></article>
-        <article className="card"><span>Backend</span><strong>FastAPI</strong><p className={api ? 'ok' : 'bad'}>● {api ? 'Yhdistetty' : 'Ei yhteyttä'}</p></article>
-        <article className="card"><span>Tietokanta</span><strong>PostgreSQL</strong><p className={db ? 'ok' : 'bad'}>● {db ? 'Yhdistetty' : 'Ei yhteyttä'}</p></article>
-      </section>
-      <section className="panel"><div><h2>Demotietokannan sisältö</h2>
-        {summary
-          ? <p>Työntekijöitä: <b>{summary.employees}</b> · Kohteita: <b>{summary.sites}</b> · Vuoroja: <b>{summary.shifts}</b> · Poissaoloja: <b>{summary.absences}</b> · Avoimia vuoroja: <b>{summary.unassigned_shifts}</b></p>
-          : <p>{error || 'Haetaan tietoja…'}</p>}
-      </div><button onClick={() => setRefresh(x => x + 1)}>Päivitä tiedot</button></section>
-      <footer>Vain kuvitteellista demodataa · Ei yhteyksiä tuotantojärjestelmiin</footer>
-    </main>
-  );
+import {useCallback,useEffect,useState,type FormEvent} from 'react';
+import {api,ApiError,type Employee,type Site,type Shift,type ShiftPayload,type ShiftStatus,type Absence,type Substitute} from './services/api';
+type Tab='dashboard'|'shifts'|'employees'|'sites'|'absences';
+type Notice={text:string;kind:'ok'|'error'};
+const statusLabels:Record<ShiftStatus,string>={planned:'Suunniteltu',in_progress:'Käynnissä',completed:'Valmis',unassigned:'Avoin'};
+const toLocal=(iso:string)=>{const d=new Date(iso);const p=(n:number)=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}T${p(d.getHours())}:${p(d.getMinutes())}`;};
+const toIso=(local:string)=>new Date(local).toISOString();
+const displayDate=(iso:string)=>new Date(iso).toLocaleString('fi-FI',{dateStyle:'short',timeStyle:'short'});
+const nowLocal=()=>toLocal(new Date().toISOString());
+const laterLocal=()=>toLocal(new Date(Date.now()+4*3600000).toISOString());
+const initialShift=():ShiftPayload=>({employee_id:null,site_id:0,start_time:toIso(nowLocal()),end_time:toIso(laterLocal()),status:'unassigned'});
+export default function App(){
+ const [tab,setTab]=useState<Tab>('dashboard');const [employees,setEmployees]=useState<Employee[]>([]);const [sites,setSites]=useState<Site[]>([]);const [shifts,setShifts]=useState<Shift[]>([]);const [absences,setAbsences]=useState<Absence[]>([]);
+ const [busy,setBusy]=useState(false);const [loading,setLoading]=useState(true);const [notice,setNotice]=useState<Notice|null>(null);
+ const [employeeDraft,setEmployeeDraft]=useState({name:'',active:true});const [siteDraft,setSiteDraft]=useState({name:'',address:'',active:true});
+ const [shiftDraft,setShiftDraft]=useState<ShiftPayload>(initialShift);const [editingShift,setEditingShift]=useState<number|null>(null);
+ const [absenceDraft,setAbsenceDraft]=useState({employee_id:0,start_time:nowLocal(),end_time:laterLocal(),reason:'sick'});
+ const [subShift,setSubShift]=useState<number|null>(null);const [substitutes,setSubstitutes]=useState<Substitute[]>([]);const [selectedSub,setSelectedSub]=useState(0);
+ const notify=(text:string,kind:'ok'|'error'='ok')=>setNotice({text,kind});
+ const reload=useCallback(async()=>{const [e,s,sh,a]=await Promise.all([api.employees(),api.sites(),api.shifts(),api.absences()]);setEmployees(e);setSites(s);setShifts(sh);setAbsences(a);},[]);
+ useEffect(()=>{reload().catch((e:unknown)=>notify(message(e),'error')).finally(()=>setLoading(false));},[reload]);
+ async function act(job:()=>Promise<unknown>,success:string,after?:()=>void){setBusy(true);setNotice(null);try{await job();await reload();after?.();notify(success);}catch(e){notify(message(e),'error');}finally{setBusy(false);}}
+ const employeeName=(id:number|null)=>id===null?'Ei työntekijää':employees.find(x=>x.id===id)?.name||`#${id}`;
+ const siteName=(id:number)=>sites.find(x=>x.id===id)?.name||`#${id}`;
+ const openShifts=shifts.filter(s=>s.status==='unassigned');
+ const activeShifts=shifts.filter(s=>s.status==='in_progress');
+ const doneShifts=shifts.filter(s=>s.status==='completed');
+ function editShift(shift:Shift){setShiftDraft({employee_id:shift.employee_id,site_id:shift.site_id,start_time:shift.start_time,end_time:shift.end_time,status:shift.status});setEditingShift(shift.id);setTab('shifts');window.scrollTo({top:0,behavior:'smooth'});}
+ async function showSubstitutes(id:number){setBusy(true);setNotice(null);try{const list=await api.substitutes(id);setSubstitutes(list);setSelectedSub(list[0]?.id||0);setSubShift(id);}catch(e){notify(message(e),'error');}finally{setBusy(false);}}
+ async function saveShift(ev:FormEvent){ev.preventDefault();if(!shiftDraft.site_id){notify('Valitse siivouskohde.','error');return;}await act(()=>editingShift===null?api.shiftCreate(shiftDraft):api.shiftPatch(editingShift,shiftDraft),editingShift===null?'Työvuoro luotu.':'Työvuoro päivitetty.',()=>{setEditingShift(null);setShiftDraft(initialShift());});}
+ return <div className="app-shell"><aside className="sidebar"><div className="brand"><span className="brand-icon">✦</span><div>SiivousFlow<small>TYÖNJOHDON DEMO</small></div></div><nav aria-label="Päävalikko">{([['dashboard','▦','Yhteenveto'],['shifts','▤','Työvuorot'],['employees','♙','Työntekijät'],['sites','▣','Siivouskohteet'],['absences','◷','Poissaolot']] as const).map(([id,icon,label])=><button key={id} className={`nav-link ${tab===id?'active':''}`} onClick={()=>setTab(id)}><span>{icon}</span>{label}{id==='shifts'&&openShifts.length>0&&<em>{openShifts.length}</em>}</button>)}</nav><div className="sidebar-bottom">● Paikallinen demoympäristö<br/><span>Ei oikeita henkilötietoja</span></div></aside>
+ <main className="main"><header className="topbar"><div><div className="eyebrow">SIIVOUSFLOW / VAIHE 5</div><h1>{({dashboard:'Päivän tilanne',shifts:'Työvuorojen hallinta',employees:'Työntekijät',sites:'Siivouskohteet',absences:'Poissaolot'} as Record<Tab,string>)[tab]}</h1></div><div className="top-actions"><span className="demo-chip">DEMO</span><button className="button ghost" disabled={busy} onClick={()=>{setLoading(true);reload().then(()=>notify('Tiedot päivitetty.')).catch(e=>notify(message(e),'error')).finally(()=>setLoading(false));}}>↻ Päivitä</button></div></header>
+ {notice&&<div role="alert" className={`notice ${notice.kind}`}><span>{notice.kind==='ok'?'✓':'!'}</span>{notice.text}<button aria-label="Sulje ilmoitus" onClick={()=>setNotice(null)}>×</button></div>}
+ {loading?<div className="panel">Ladataan tietoja…</div>:<>
+ {tab==='dashboard'&&<><section className="stats"><Stat label="Työvuoroja" value={shifts.length} icon="▤"/><Stat label="Käynnissä" value={activeShifts.length} icon="◷"/><Stat label="Avoimia vuoroja" value={openShifts.length} icon="!" warning={openShifts.length>0}/><Stat label="Valmistuneet" value={doneShifts.length} icon="✓"/></section><div className="columns"><section className="panel"><div className="section-head"><div><h2>Huomiota vaativat vuorot</h2><p>Avoimet vuorot tarvitsevat työntekijän.</p></div><button className="button subtle" onClick={()=>setTab('shifts')}>Kaikki vuorot →</button></div>{openShifts.length===0?<Empty text="Ei avoimia työvuoroja."/>:openShifts.map(s=><div className="attention" key={s.id}><div><strong>{siteName(s.site_id)}</strong><small>{displayDate(s.start_time)} – {displayDate(s.end_time)}</small></div><button disabled={busy} className="button primary" onClick={()=>void showSubstitutes(s.id)}>Etsi sijainen</button></div>)}</section><section className="panel"><h2>Yhteenveto</h2><div className="summary-line"><span>Aktiivisia työntekijöitä</span><strong>{employees.filter(x=>x.active).length}</strong></div><div className="summary-line"><span>Siivouskohteita</span><strong>{sites.length}</strong></div><div className="summary-line"><span>Poissaoloja yhteensä</span><strong>{absences.length}</strong></div><div className="summary-line"><span>Suunniteltuja vuoroja</span><strong>{shifts.filter(x=>x.status==='planned').length}</strong></div><div className="tip">Tietoja käsitellään oikean FastAPI-rajapinnan kautta.</div></section></div></>}
+ {tab==='employees'&&<><section className="panel"><h2>Lisää työntekijä</h2><form className="inline-form" onSubmit={e=>{e.preventDefault();void act(()=>api.employeeCreate(employeeDraft),'Työntekijä lisätty.',()=>setEmployeeDraft({name:'',active:true}));}}><label>Nimi<input required maxLength={120} value={employeeDraft.name} onChange={e=>setEmployeeDraft({...employeeDraft,name:e.target.value})} placeholder="Esim. Aino Malli"/></label><button className="button primary" disabled={busy}>Lisää työntekijä</button></form></section><section className="panel"><h2>Työntekijäluettelo</h2><div className="table-wrap"><table><thead><tr><th>Nimi</th><th>Tila</th><th>Toiminnot</th></tr></thead><tbody>{employees.map(e=><tr key={e.id}><td><strong>{e.name}</strong><small>ID {e.id}</small></td><td><span className={`pill ${e.active?'good':'muted'}`}>{e.active?'Aktiivinen':'Passiivinen'}</span></td><td><div className="table-actions"><button className="button subtle" disabled={busy} onClick={()=>{const name=window.prompt('Työntekijän uusi nimi',e.name);if(name!==null)void act(()=>api.employeePatch(e.id,{name}),'Nimi päivitetty.');}}>Muokkaa</button><button className="button subtle" disabled={busy} onClick={()=>void act(()=>api.employeePatch(e.id,{active:!e.active}),'Työntekijän tila päivitetty.')}>{e.active?'Passivoi':'Aktivoi'}</button><button className="button danger-text" disabled={busy} onClick={()=>{if(window.confirm(`Poistetaanko ${e.name}? Poisto onnistuu vain, jos henkilöllä ei ole vuoroja tai poissaoloja.`))void act(()=>api.employeeDelete(e.id),'Työntekijä poistettu.');}}>Poista</button></div></td></tr>)}</tbody></table></div></section></>}
+ {tab==='sites'&&<><section className="panel"><h2>Lisää siivouskohde</h2><form className="inline-form" onSubmit={e=>{e.preventDefault();void act(()=>api.siteCreate(siteDraft),'Kohde lisätty.',()=>setSiteDraft({name:'',address:'',active:true}));}}><label>Kohteen nimi<input required maxLength={160} value={siteDraft.name} onChange={e=>setSiteDraft({...siteDraft,name:e.target.value})} placeholder="Toimisto Aurora"/></label><label>Osoite<input required maxLength={250} value={siteDraft.address} onChange={e=>setSiteDraft({...siteDraft,address:e.target.value})} placeholder="Esimerkkikatu 1"/></label><button className="button primary" disabled={busy}>Lisää kohde</button></form></section><section className="panel"><h2>Kohdeluettelo</h2><div className="table-wrap"><table><thead><tr><th>Kohde</th><th>Osoite</th><th>Tila</th><th>Toiminnot</th></tr></thead><tbody>{sites.map(s=><tr key={s.id}><td><strong>{s.name}</strong></td><td>{s.address}</td><td><span className={`pill ${s.active?'good':'muted'}`}>{s.active?'Aktiivinen':'Passiivinen'}</span></td><td><div className="table-actions"><button className="button subtle" disabled={busy} onClick={()=>{const name=window.prompt('Kohteen nimi',s.name);if(name===null)return;const address=window.prompt('Osoite',s.address);if(address!==null)void act(()=>api.sitePatch(s.id,{name,address}),'Kohde päivitetty.');}}>Muokkaa</button><button className="button subtle" disabled={busy} onClick={()=>void act(()=>api.sitePatch(s.id,{active:!s.active}),'Kohteen tila päivitetty.')}>{s.active?'Passivoi':'Aktivoi'}</button><button className="button danger-text" disabled={busy} onClick={()=>{if(window.confirm(`Poistetaanko ${s.name}?`))void act(()=>api.siteDelete(s.id),'Kohde poistettu.');}}>Poista</button></div></td></tr>)}</tbody></table></div></section></>}
+ {tab==='shifts'&&<><section className="panel"><div className="section-head"><h2>{editingShift===null?'Luo uusi työvuoro':`Muokkaa työvuoroa #${editingShift}`}</h2>{editingShift!==null&&<button className="button subtle" onClick={()=>{setEditingShift(null);setShiftDraft(initialShift());}}>Peruuta muokkaus</button>}</div><form className="form-grid" onSubmit={e=>void saveShift(e)}><label>Siivouskohde<select required value={shiftDraft.site_id||''} onChange={e=>setShiftDraft({...shiftDraft,site_id:Number(e.target.value)})}><option value="">Valitse kohde</option>{sites.filter(s=>s.active||s.id===shiftDraft.site_id).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label>Työntekijä<select value={shiftDraft.employee_id??''} onChange={e=>{const id=e.target.value?Number(e.target.value):null;setShiftDraft({...shiftDraft,employee_id:id,status:id===null?'unassigned':shiftDraft.status==='unassigned'?'planned':shiftDraft.status});}}><option value="">Ei työntekijää (avoin)</option>{employees.filter(e=>e.active||e.id===shiftDraft.employee_id).map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label><label>Alkaa<input required type="datetime-local" value={toLocal(shiftDraft.start_time)} onChange={e=>{if(e.target.value)setShiftDraft({...shiftDraft,start_time:toIso(e.target.value)});}}/></label><label>Päättyy<input required type="datetime-local" value={toLocal(shiftDraft.end_time)} onChange={e=>{if(e.target.value)setShiftDraft({...shiftDraft,end_time:toIso(e.target.value)});}}/></label><label>Tila<select value={shiftDraft.status} disabled={shiftDraft.employee_id===null} onChange={e=>setShiftDraft({...shiftDraft,status:e.target.value as ShiftStatus})}>{(Object.keys(statusLabels) as ShiftStatus[]).filter(s=>shiftDraft.employee_id===null?s==='unassigned':s!=='unassigned').map(s=><option key={s} value={s}>{statusLabels[s]}</option>)}</select></label><div className="form-submit"><button className="button primary" disabled={busy}>{editingShift===null?'Luo työvuoro':'Tallenna muutokset'}</button></div></form></section><section className="panel"><div className="section-head"><h2>Kaikki työvuorot</h2><span className="muted-text">{shifts.length} vuoroa</span></div><div className="table-wrap"><table><thead><tr><th>Kohde</th><th>Työntekijä</th><th>Ajankohta</th><th>Tila</th><th>Toiminnot</th></tr></thead><tbody>{shifts.map(s=><tr key={s.id}><td><strong>{siteName(s.site_id)}</strong><small>#{s.id}</small></td><td>{employeeName(s.employee_id)}</td><td>{displayDate(s.start_time)}<small>– {displayDate(s.end_time)}</small></td><td><span className={`pill ${s.status}`}>{statusLabels[s.status]}</span></td><td><div className="table-actions">{s.status==='unassigned'&&<button className="button primary small" disabled={busy} onClick={()=>void showSubstitutes(s.id)}>Sijainen</button>}<button className="button subtle" disabled={busy} onClick={()=>editShift(s)}>Muokkaa</button><button className="button danger-text" disabled={busy} onClick={()=>{if(window.confirm('Poistetaanko tämä työvuoro?'))void act(()=>api.shiftDelete(s.id),'Työvuoro poistettu.');}}>Poista</button></div></td></tr>)}</tbody></table></div>{shifts.length===0&&<Empty text="Ei työvuoroja. Luo ensimmäinen yllä olevalla lomakkeella."/>}</section></>}
+ {tab==='absences'&&<><section className="panel"><h2>Kirjaa poissaolo</h2><p className="muted-text">Päällekkäiset suunnitellut vuorot vapautuvat automaattisesti. Käynnissä olevia ja valmistuneita vuoroja ei muuteta.</p><form className="form-grid" onSubmit={e=>{e.preventDefault();void act(async()=>{const result=await api.absenceCreate({...absenceDraft,start_time:toIso(absenceDraft.start_time),end_time:toIso(absenceDraft.end_time)});return result;},'Poissaolo kirjattu.',()=>setAbsenceDraft({...absenceDraft,employee_id:0}));}}><label>Työntekijä<select required value={absenceDraft.employee_id||''} onChange={e=>setAbsenceDraft({...absenceDraft,employee_id:Number(e.target.value)})}><option value="">Valitse työntekijä</option>{employees.filter(e=>e.active).map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label><label>Syy<select value={absenceDraft.reason} onChange={e=>setAbsenceDraft({...absenceDraft,reason:e.target.value})}><option value="sick">Sairaus</option><option value="personal">Henkilökohtainen</option><option value="other">Muu</option></select></label><label>Alkaa<input required type="datetime-local" value={absenceDraft.start_time} onChange={e=>setAbsenceDraft({...absenceDraft,start_time:e.target.value})}/></label><label>Päättyy<input required type="datetime-local" value={absenceDraft.end_time} onChange={e=>setAbsenceDraft({...absenceDraft,end_time:e.target.value})}/></label><div className="form-submit"><button className="button primary" disabled={busy||!absenceDraft.employee_id}>Kirjaa poissaolo</button></div></form></section><section className="panel"><h2>Kirjatut poissaolot</h2><div className="table-wrap"><table><thead><tr><th>Työntekijä</th><th>Aikaväli</th><th>Syy</th><th>Toiminnot</th></tr></thead><tbody>{absences.map(a=><tr key={a.id}><td><strong>{employeeName(a.employee_id)}</strong></td><td>{displayDate(a.start_time)}<small>– {displayDate(a.end_time)}</small></td><td>{({sick:'Sairaus',personal:'Henkilökohtainen',other:'Muu'} as Record<string,string>)[a.reason]||a.reason}</td><td><button className="button danger-text" disabled={busy} onClick={()=>{if(window.confirm('Poistetaanko poissaolo? Vapautettuja vuoroja ei palauteta automaattisesti.'))void act(()=>api.absenceDelete(a.id),'Poissaolo poistettu.');}}>Poista</button></td></tr>)}</tbody></table></div>{absences.length===0&&<Empty text="Ei kirjattuja poissaoloja."/>}</section></>}
+ </>}
+ <footer>SiivousFlow · Kuvitteellinen demodata · Ei tuotantojärjestelmäyhteyksiä</footer></main>
+ {subShift!==null&&<div className="modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setSubShift(null);}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="sub-title"><div className="section-head"><div><div className="eyebrow">SIJAISJÄRJESTELY</div><h2 id="sub-title">Määrää sijainen</h2></div><button className="icon-button" aria-label="Sulje" onClick={()=>setSubShift(null)}>×</button></div><p>Vuoro #{subShift} · {siteName(shifts.find(s=>s.id===subShift)?.site_id||0)}</p>{substitutes.length===0?<div className="empty">Yhtään vapaata sijaista ei löytynyt. Tarkista muiden työntekijöiden vuorot ja poissaolot.</div>:<form onSubmit={e=>{e.preventDefault();void act(()=>api.assign(subShift,selectedSub),'Sijainen määrätty onnistuneesti.',()=>setSubShift(null));}}><label>Vapaa työntekijä<select value={selectedSub} onChange={e=>setSelectedSub(Number(e.target.value))}>{substitutes.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select></label><div className="modal-actions"><button type="button" className="button subtle" onClick={()=>setSubShift(null)}>Peruuta</button><button className="button primary" disabled={busy||!selectedSub}>Vahvista sijainen</button></div></form>}</section></div>}
+ </div>;
 }
+function message(e:unknown){return e instanceof ApiError||e instanceof Error?e.message:'Tuntematon virhe';}
+function Stat({label,value,icon,warning=false}:{label:string;value:number;icon:string;warning?:boolean}){return <article className={`stat ${warning?'warning':''}`}><div className="stat-top"><span>{label}</span><span className="stat-icon">{icon}</span></div><strong>{value}</strong></article>;}
+function Empty({text}:{text:string}){return <div className="empty">{text}</div>;}

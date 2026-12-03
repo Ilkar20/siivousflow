@@ -1,6 +1,6 @@
-# SiivousFlow – vaihe 4
+# SiivousFlow – vaihe 5
 
-Full Stack -demo: React + TypeScript + Vite, FastAPI + SQLAlchemy, PostgreSQL 17 ja Alembic. Backend sisältää työntekijöiden, kohteiden, työvuorojen, poissaolojen ja sijaisten hallinnan API-rajapinnat.
+Full Stack -demo: React + TypeScript + Vite, FastAPI + SQLAlchemy, PostgreSQL 17 ja Alembic. Käyttöliittymä yhdistää työntekijöiden, kohteiden, työvuorojen, poissaolojen ja sijaisten hallinnan vaiheen 4 API-rajapintoihin.
 
 ## Käynnistys (Windows 11 / PowerShell)
 
@@ -52,7 +52,10 @@ HTTP-vastaukset: `201` luonti, `200` haku tai muokkaus, `204` poisto, `404` puut
 ```powershell
 docker compose exec backend python -m pytest -q
 docker compose exec frontend npm run build
+docker compose exec frontend node --test tests/*.test.mjs
 ```
+
+Frontendin staattiset API-sopimustestit tarkistavat, että käyttöliittymän näkymät ja kutsut vastaavat rajapintoja. Ne eivät korvaa selaimessa suoritettavia E2E-testejä.
 
 PostgreSQL-integraatiotesti on valinnainen ja käyttää erillistä testitietokantaa:
 
@@ -92,3 +95,5 @@ docker compose down
 Vain paikallinen demo. Esimerkkitunnukset eivät sovellu tuotantoon. Älä tallenna oikeita henkilötietoja tai asiakastietoja. Backend ja frontend ovat sidottuja Windowsin localhost-osoitteeseen.
 
 Katso vaiheiden ohjeet: [vaihe 3](PHASE3_GUIDE.md) ja [vaihe 4](PHASE4_GUIDE.md).
+
+Vaiheen 5 käyttöliittymän esittely ja testaus: [PHASE5_GUIDE.md](PHASE5_GUIDE.md).
