@@ -2,7 +2,11 @@ import os
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql+psycopg://siivousflow:siivousflow_dev@db:5432/siivousflow")
+from app.database_url import normalize_database_url
+
+DATABASE_URL = normalize_database_url(
+    os.environ.get("DATABASE_URL", "postgresql+psycopg://siivousflow:siivousflow_dev@db:5432/siivousflow")
+)
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 

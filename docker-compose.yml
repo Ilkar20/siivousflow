@@ -36,5 +36,46 @@ services:
       - ./frontend/vite.config.ts:/app/vite.config.ts
     depends_on:
       - backend
+  db_test:
+    image: postgres:17-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_DB: siivousflow_test
+      POSTGRES_USER: siivousflow_test
+      POSTGRES_PASSWORD: local_test_only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U siivousflow_test -d siivousflow_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  backend_test:
+    build: ./backend
+    profiles: ["test"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://siivousflow_test:local_test_only@db_test:5432/siivousflow_test
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/tests:/app/tests
+      - ./backend/alembic:/app/alembic
+      - ./backend/alembic.ini:/app/alembic.ini
+    depends_on:
+      db_test:
+        condition: service_healthy
+  frontend_e2e:
+    build: ./frontend
+    profiles: ["test"]
+    command: ["npm", "run", "dev", "--", "--config", "vite.e2e.config.ts"]
+    ports:
+      - "127.0.0.1:5174:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/vite.e2e.config.ts:/app/vite.e2e.config.ts
+    depends_on:
+      - backend_test
 volumes:
   postgres_data:

@@ -1,4 +1,5 @@
 .env
+.env.example
 __pycache__/
 .pytest_cache/
 *.pyc
@@ -7,3 +8,6 @@ dist/
 .venv/
 .vscode/
 *.db
+frontend/playwright-report/
+frontend/test-results/
+frontend/tsconfig.tsbuildinfo

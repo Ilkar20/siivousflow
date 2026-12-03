@@ -4,6 +4,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import create_engine, pool
 
+from app.database_url import normalize_database_url
 from app.models.entities import Base
 
 config = context.config
@@ -11,9 +12,10 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
-url = os.environ.get("DATABASE_URL")
-if not url:
+database_url = os.environ.get("DATABASE_URL")
+if not database_url:
     raise RuntimeError("DATABASE_URL is required for migrations")
+url = normalize_database_url(database_url)
 
 
 def run_migrations_offline():

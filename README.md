@@ -1,13 +1,12 @@
-# SiivousFlow – vaihe 5
+# SiivousFlow – vaihe 6
 
-Full Stack -demo: React + TypeScript + Vite, FastAPI + SQLAlchemy, PostgreSQL 17 ja Alembic. Käyttöliittymä yhdistää työntekijöiden, kohteiden, työvuorojen, poissaolojen ja sijaisten hallinnan vaiheen 4 API-rajapintoihin.
+Full Stack -demo: React + TypeScript + Vite, FastAPI + SQLAlchemy, PostgreSQL 17 ja Alembic. Käyttöliittymä yhdistää työntekijöiden, kohteiden, työvuorojen, poissaolojen ja sijaisten hallinnan API-rajapintoihin. Vaihe 6 lisää testauksen, Playwright-työnkulkutestit ja esittelyohjeet.
 
 ## Käynnistys (Windows 11 / PowerShell)
 
-Asenna Docker Desktop (Linux-kontit ja WSL2), Git ja VS Code. Avaa PowerShell projektin juuressa. Luo `.env` vain, jos sitä ei vielä ole, jotta olemassa olevat paikalliset asetukset säilyvät:
+Asenna Docker Desktop (Linux-kontit ja WSL2), Git ja VS Code. Avaa PowerShell projektin juuressa. Paikallinen Docker Compose käyttää kehityskäyttöön tarkoitettuja oletusarvoja; `.env`-tiedostoa ei tarvita:
 
 ```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 docker compose up --build -d
 docker compose ps
 docker compose exec backend alembic upgrade head
@@ -17,6 +16,21 @@ Invoke-RestMethod http://localhost:8000/api/demo/summary
 ```
 
 Avaa http://localhost:5173 ja http://localhost:8000/docs.
+
+## Julkaisu Renderiin
+
+Projektissa on `render.yaml`-Blueprint FastAPI-rajapinnalle, React-käyttöliittymälle ja PostgreSQL-tietokannalle.
+
+1. Tallenna ja pushaa muutokset GitHub-repositorioon.
+2. Renderissä valitse **New + → Blueprint** ja yhdistä repositorio.
+3. Tarkista `render.yaml`-palvelut ja hyväksy käyttöönotto.
+4. Kun käyttöönotto valmistuu, avaa `https://siivousflow-web.onrender.com`. API:n terveystarkistus on osoitteessa `https://siivousflow-api.onrender.com/api/health/db`.
+
+Blueprint ajaa migraatiot API-palvelun käynnistyessä. Esimerkkitietoja ei lisätä automaattisesti; ne voi lisätä API-palvelun Shellistä komennolla `python -m app.seed`.
+
+Blueprint käyttää Renderin ilmaistasoa. Ilmaiset web-palvelut voivat käynnistyä viiveellä oltuaan käyttämättöminä. Renderin ilmainen PostgreSQL-tietokanta vanhenee 30 päivän kuluttua, joten se sopii kokeiluun mutta ei pysyvään käyttöön. Valitse maksullinen tietokantapaketti, jos tarvitset pitkäaikaista tallennusta. Tuotantoympäristön muuttujat ja salaisuudet asetetaan Render-palvelun asetuksissa; paikallista `.env`-tiedostoa ei julkaista.
+
+Jos vaihdat käyttöliittymän oletusosoitteen tai lisäät oman verkkotunnuksen, päivitä API-palvelun `CORS_ORIGINS`-ympäristömuuttuja vastaamaan käyttöliittymän `https://`-alkuista osoitetta. Sovelluksessa ei ole kirjautumista eikä käyttöoikeushallintaa; älä käytä oikeita henkilötietoja.
 
 ## Migraatiot
 
@@ -28,9 +42,7 @@ docker compose exec backend alembic check
 
 `alembic upgrade head` on toistettava turvallisesti. `python -m app.seed` ei lisää esimerkkitietoja uudelleen, jos employees- tai sites-taulussa on jo tietoja. Siementiedot lisätään yhdellä transaktiolla. Seed on tarkoitettu vain tyhjään demotietokantaan.
 
-Vaihe 3 ei muuta tietokantaskeemaa. Vaiheen 2 migraatio riittää.
-
-Vaihe 4 ei myöskään muuta skeemaa. Nykyiset `employees`, `sites`, `shifts` ja `absences`-taulut riittävät.
+Vaihe 3 ei muuta tietokantaskeemaa. Vaiheen 2 migraatio riittää. Vaihe 4 ei myöskään muuta skeemaa; nykyiset `employees`, `sites`, `shifts` ja `absences`-taulut riittävät.
 
 ## API
 
@@ -49,25 +61,45 @@ HTTP-vastaukset: `201` luonti, `200` haku tai muokkaus, `204` poisto, `404` puut
 
 ## Testit
 
+Backendin yksikkö- ja API-testit sekä frontendin tuotantokäännös ja API-sopimustestit:
+
 ```powershell
 docker compose exec backend python -m pytest -q
 docker compose exec frontend npm run build
 docker compose exec frontend node --test tests/*.test.mjs
 ```
 
-Frontendin staattiset API-sopimustestit tarkistavat, että käyttöliittymän näkymät ja kutsut vastaavat rajapintoja. Ne eivät korvaa selaimessa suoritettavia E2E-testejä.
-
-PostgreSQL-integraatiotesti on valinnainen ja käyttää erillistä testitietokantaa:
+Playwright ja PostgreSQL-integraatiotestit käyttävät erillistä `test`-profiilia. Testikanta on tilapäinen eikä käytä demokannan `.env`-asetuksia:
 
 ```powershell
-# Luo tyhjä testitietokanta (vain ensimmäisellä kerralla)
-docker compose exec db psql -U siivousflow -d postgres -c 'CREATE DATABASE siivousflow_test;'
-# Korvaa VAIHDA_SALASANAAN paikallisessa .env-tiedostossa olevalla POSTGRES_PASSWORD-arvolla.
-docker compose exec -e DATABASE_URL=postgresql+psycopg://siivousflow:VAIHDA_SALASANAAN@db:5432/siivousflow_test backend alembic upgrade head
-docker compose exec -e TEST_DATABASE_URL=postgresql+psycopg://siivousflow:VAIHDA_SALASANAAN@db:5432/siivousflow_test backend python -m pytest -q tests/test_postgres_integration.py
+docker compose --profile test up --build -d db_test backend_test frontend_e2e
+docker compose --profile test exec backend_test alembic upgrade head
+docker compose --profile test exec backend_test python -m app.seed
 ```
 
-Jos tietokannan käyttäjä tai salasana on vaihdettu, käytä vastaavia arvoja testikannan komentojen URL:ssa.
+PostgreSQL-integraatio- ja samanaikaisuustestit:
+
+```powershell
+docker compose --profile test exec -e TEST_DATABASE_URL="postgresql+psycopg://siivousflow_test:local_test_only@db_test:5432/siivousflow_test" backend_test python -m pytest -q tests/test_postgres_integration.py tests/test_postgres_workflow.py
+```
+
+Playwright ajetaan Windowsin PowerShellissä. Node.js tarvitaan selain- ja E2E-testeihin:
+
+```powershell
+cd frontend
+npm install
+npx playwright install chromium
+npm run test:e2e
+cd ..
+```
+
+Testikäyttöliittymä on http://localhost:5174 ja se käyttää `db_test`-kantaa. Playwrightin onnistunut työnkulku lisää testikantaan poissaolon ja sijaismääräyksen, eikä muuta varsinaista demokantaa. Uutta puhdasta ajoa varten poista vain testiprofiilin säiliöt:
+
+```powershell
+docker compose --profile test rm -sf frontend_e2e backend_test db_test
+```
+
+Älä aja Playwright-työnkulkua varsinaista demokantaa vasten äläkä poista `postgres_data`-volyymia testien nollaamiseksi. Frontendin staattiset API-sopimustestit tarkistavat näkymien ja kutsujen olemassaolon; Playwright testaa selainpohjaisen työnkulun.
 
 ## Tietomallit
 
@@ -90,10 +122,6 @@ docker compose down
 
 Älä suorita `docker compose down -v`, ellet tarkoituksella halua poistaa paikallista tietokantaa.
 
-## Tietoturva
+## Tietoturva ja rajaukset
 
-Vain paikallinen demo. Esimerkkitunnukset eivät sovellu tuotantoon. Älä tallenna oikeita henkilötietoja tai asiakastietoja. Backend ja frontend ovat sidottuja Windowsin localhost-osoitteeseen.
-
-Katso vaiheiden ohjeet: [vaihe 3](PHASE3_GUIDE.md) ja [vaihe 4](PHASE4_GUIDE.md).
-
-Vaiheen 5 käyttöliittymän esittely ja testaus: [PHASE5_GUIDE.md](PHASE5_GUIDE.md).
+Vain paikallinen demo. Esimerkkitunnukset eivät sovellu tuotantoon. Älä tallenna oikeita henkilötietoja tai asiakastietoja. Backend ja frontend ovat sidottuja Windowsin localhost-osoitteeseen. Sovelluksessa ei ole kirjautumista tai käyttöoikeushallintaa.
